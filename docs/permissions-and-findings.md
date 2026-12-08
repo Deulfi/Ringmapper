@@ -148,17 +148,40 @@ These are Alt swipe and Ring swipe, tested on both phones.
   1.1 s for a 200 ms swipe, about 0.9 s of which is starting the command.
   Alt swipe and Ring swipe avoid that.
 
-## Glide swipe (PC simulation only, 2026-12-08)
+## Glide swipe (2026-12-08)
 
-**Not tested on a phone yet.** `daemon/test_glide.py` runs the daemon's glide
-code on a PC against a model of the kernel and Android's touch slots.
+Tested with a fake ring (uinput device replaying the recorded flicks) and a
+test app that logs touches, scroll position and clicks, with a native
+`ListView` and a `WebView`. Phones: Huawei BKL-L09 (Android 10, shell user) and
+Cubot MAX (Android 7.1.2, root; older than the app supports, daemon only). Not
+tested with the real ring. `daemon/test_glide.py` checks the same code on a PC.
 
 - The ring only sends finished ~45 ms flicks, so "still swiping" can't be read
   from it. A flick counts as the same swipe if it comes within 350 ms.
-- Checked in the model: joined flicks add up to the exact distance, every
-  touch starts with both coordinates, all four rotations, the finger always
-  lifts, and it stands still for more than 40 ms before the final lift.
-- When the finger runs out of screen it lifts while moving and goes down again
-  8 ms later at the other end. **To check on a phone:** whether that is visible.
-- **To check on a phone:** whether a real touch is ignored while the virtual
-  finger is still down (350 ms after the last flick, longer at high speed values).
+- Flicks 130-300 ms apart join. 12 flicks at 130 ms scroll about 2,100-2,300 px
+  on the Huawei (2,160 ideal) and 1,210-1,240 px on the Cubot (1,272 ideal).
+  Nothing moves after the final lift (1-2 px), so there is no fling.
+- Out of screen: the finger lifts and goes down again 8 ms later. In a WebView
+  trace on the Cubot the page stood still for one frame (33 ms between updates).
+- **Where the finger goes down matters.** At 20% of the height it hit the app's
+  title bar in landscape and nothing scrolled. Now 40% there, 25% in portrait.
+- **Very fast steps overshoot.** At a duration of 30 ms the native list on the
+  Huawei jumped back about 220 px over 6 flicks. 100 ms didn't, so that's the minimum.
+- **Sideways on a vertical list is a long-press.** List rows don't cancel a
+  press when the finger moves sideways inside them, and Glide holds long enough.
+- A touch sent with `input touchscreen` during a glide takes over: Android
+  cancels the glide. The next time the glide finger goes down (a flick, or
+  running out of screen) it cancels that touch in turn. On the Cubot both were
+  cancelled.
+- If the ring disconnects mid-glide, the finger lifts while moving, so there is
+  a normal fling.
+- Landscape doesn't work on Android 7: `dumpsys window displays` doesn't print
+  the rotation there.
+
+## Stop or Apply right after the ring disconnected (2026-12-08)
+
+A signal that arrived while the daemon was looking through the input devices,
+just before it blocked, was lost until the next device change: it only quit or
+reloaded when the ring came back. Seen on the Cubot. Fixed by only letting
+signals in while waiting (`ppoll`). Stopping 0-800 ms after a disconnect now
+ends it within about 0.4 s, on both phones.

@@ -7,7 +7,7 @@
    and faster, and it is standing still when it lifts: no fling on top.
 
    When it runs out of screen it lifts while moving, goes down again at the
-   other end of the zone one frame later, and carries on with what is left.
+   starting point one frame later, and carries on with what is left.
 
    Only the gesture logic, no I/O, so test_glide.py can run it on a PC. Positions
    are display pixels along the axis of movement; times are microseconds. */
@@ -23,7 +23,8 @@ static void glide_touch(int what, int rot, int axis, int pos);
 
 static struct {
     int active, down;                            /* active && !down = between two grips */
-    int rot, axis, lo, hi, min_grip, sent;
+    int rot, axis, lo, hi, min_grip, sent;       /* lo..hi = where the finger may go */
+    int from_lo, from_hi;                        /* where it goes down */
     double pos, left, tau_us;                    /* left = signed distance still to go */
     long last_step, last_move, release_at;
 } glide;
@@ -33,7 +34,7 @@ static void glide_keep(long now, int ms) {
 }
 
 static void glide_grip(long now) {
-    glide.pos = glide.left < 0 ? glide.hi : glide.lo;
+    glide.pos = glide.left < 0 ? glide.from_hi : glide.from_lo;
     glide.sent = (int)glide.pos;
     glide.down = 1;
     glide.last_move = now;
@@ -55,14 +56,20 @@ static void glide_end(long now) {
 static void glide_add(long now, int rot, int axis, int size, int long_side, int dist, int duration_ms) {
     if (!dist) return;
     if (glide.active && glide.axis != axis) glide_end(now);
-    if (duration_ms < 30) duration_ms = 30;
+    if (duration_ms < 100) duration_ms = 100;    /* faster steps made a native list overshoot and jump back */
     glide.tau_us = duration_ms * 1000.0 / 3;     /* 95% of the way after duration_ms */
     if (!glide.active) {
         glide.active = 1;
         glide.rot = rot; glide.axis = axis;
-        /* stay off the bars at the edges and, vertically, off an open keyboard */
-        glide.lo = size / 5;
-        glide.hi = axis ? size * 3 / 5 : size * 4 / 5;
+        glide.lo = glide.from_lo = size / 5;
+        glide.hi = glide.from_hi = size * 4 / 5;
+        if (axis) {
+            /* Only where the finger goes down decides what it scrolls: below
+               the app's title bar (22% of the height in landscape) and above
+               an open keyboard. After that it may move over both. */
+            glide.from_lo = size < long_side ? size * 2 / 5 : size / 4;
+            glide.from_hi = size * 3 / 5;
+        }
         /* never put the finger down for less than this: a touch that hardly
            moves is a tap (Android: under 8 dp, about 1% of the long side) */
         glide.min_grip = long_side / 24;

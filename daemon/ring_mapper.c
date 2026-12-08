@@ -545,6 +545,17 @@ static void destroy_uinput(int *ui) {
 static volatile sig_atomic_t g_reload = 0, g_quit = 0;
 static void on_signal(int sig) { if (sig == SIGHUP) g_reload = 1; else g_quit = 1; }
 
+/* Signals are blocked except while waiting here. Otherwise one that arrives
+   between checking g_quit/g_reload and blocking is lost until the next event:
+   a daemon stopped just after the ring disconnected only quit once the ring
+   came back (seen). us < 0 = wait forever. Returns > 0 if fd is readable. */
+static sigset_t g_wait_mask;
+static int wait_readable(int fd, long us) {
+    struct pollfd p = { .fd = fd, .events = POLLIN };
+    struct timespec ts = { us / 1000000, us % 1000000 * 1000 };
+    return ppoll(&p, 1, us < 0 ? NULL : &ts, &g_wait_mask);
+}
+
 /* Single instance across root and shell: abstract unix socket, released
    automatically by the kernel when the process dies. */
 static int take_instance_lock(void) {
@@ -569,13 +580,13 @@ static void wait_for_input_change(const char *name) {
     int in = inotify_init1(IN_CLOEXEC);
     if (in < 0) { sleep(5); return; }
     if (inotify_add_watch(in, "/dev/input", IN_CREATE | IN_ATTRIB) < 0) { close(in); sleep(5); return; }
-    char buf[512], path[64];
+    char path[64];
     if (find_device(name, path, sizeof(path)) < 0)   /* appeared before the watch? */
-        read(in, buf, sizeof(buf));              /* returns on event or EINTR */
+        wait_readable(in, -1);                   /* returns on event or signal */
     close(in);
     for (int i = 0; i < 200 && !g_quit && !g_reload; i++) {   /* up to 1 s */
         if (find_device(name, path, sizeof(path)) == 0) return;
-        usleep(5000);
+        wait_readable(-1, 5000);               /* sleep, but let signals in */
     }
 }
 
@@ -643,13 +654,18 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0);
     setvbuf(stderr, NULL, _IOLBF, 0);
 
-    /* no SA_RESTART: a blocking read() returns EINTR so we can reload/quit */
+    /* no SA_RESTART: waiting returns EINTR so we can reload/quit */
     struct sigaction sa; memset(&sa, 0, sizeof(sa));
     sa.sa_handler = on_signal;
     sigaction(SIGHUP, &sa, NULL);
     sigaction(SIGTERM, &sa, NULL);
     sigaction(SIGINT, &sa, NULL);
     signal(SIGPIPE, SIG_IGN);
+    sigset_t block;
+    sigemptyset(&block);
+    sigaddset(&block, SIGHUP); sigaddset(&block, SIGTERM); sigaddset(&block, SIGINT);
+    sigprocmask(SIG_BLOCK, &block, &g_wait_mask);
+    sigdelset(&g_wait_mask, SIGHUP); sigdelset(&g_wait_mask, SIGTERM); sigdelset(&g_wait_mask, SIGINT);
 
     detect_screen_size();
     fprintf(stderr, "ring_mapper: started (pid %d, uid %d, config %s)\n", getpid(), getuid(), config_path);
@@ -705,15 +721,16 @@ int main(int argc, char **argv) {
         int start_x = -1, last_x = -1, start_y = -1, last_y = -1;
         struct input_event ev;
         for (;;) {
+            long wait = -1;
             if (glide.active) {                  /* keep the finger moving between ring events */
-                struct pollfd pfd = { .fd = fd, .events = POLLIN };
-                long wait = glide.last_step + GLIDE_FRAME_US - now_us();
-                int r = poll(&pfd, 1, wait > 0 ? (int)((wait + 999) / 1000) : 0);
-                glide_step(now_us());
-                if (g_quit || g_reload) break;
-                if (r <= 0) continue;
-                glide_keep(now_us(), 150);       /* ring is being touched: wait for this flick */
+                wait = glide.last_step + GLIDE_FRAME_US - now_us();
+                if (wait < 0) wait = 0;
             }
+            int r = wait_readable(fd, wait);
+            glide_step(now_us());
+            if (g_quit || g_reload) break;
+            if (r <= 0) continue;
+            if (glide.active) glide_keep(now_us(), 150);   /* ring is being touched: wait for this flick */
             ssize_t n = read(fd, &ev, sizeof(ev));
             if (n != (ssize_t)sizeof(ev)) {
                 if (n < 0 && errno == EINTR && !g_quit && !g_reload) continue;

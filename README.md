@@ -72,7 +72,7 @@ a harder fling.
 | Swipe | What it does | Cost |
 |---|---|---|
 | **Touch swipe** | A straight swipe at constant speed through Ring Mapper's own virtual touchscreen. Use this one first. | Cheap: no extra process per swipe |
-| **Glide swipe** | Swipes add up. The finger stays on the screen for a moment, and each further ring swipe pushes the same finger on, so quick swipes become one longer, faster movement. It slows down by itself and stops without a fling. Swiping the other way turns it around. A higher speed value makes it smoother. | Cheap, same as Touch swipe |
+| **Glide swipe** | Swipes add up. The finger stays on the screen for a moment, and each further ring swipe pushes the same finger on, so quick swipes become one longer, faster movement. It slows down by itself and stops without a fling. Swiping the other way turns it around. A higher speed value makes it smoother. Meant for up and down; for left and right use another swipe, because holding the finger on a list row can count as a long-press. | Cheap, same as Touch swipe |
 | **Ring swipe** | A short, accelerating flick like the ring's own gesture, but with a sensible length. In landscape it's half as long, so one setting suits both orientations. | Cheap, same as Touch swipe |
 | **Alt swipe** | The same straight swipe as Touch swipe, but sent with Android's `input` command, without a virtual touchscreen. A fallback if the virtual touchscreen misbehaves on your phone. | Expensive: starts a Java process per swipe, which delays each swipe (about 0.9 s on an older phone) |
 
