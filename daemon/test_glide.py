@@ -33,15 +33,19 @@ code = """
 int _fltused;
 int DllMainCRTStartup(void *a, unsigned b, void *c) { return 1; }
 static int strcmp(const char *a, const char *b) { while (*a && *a == *b) a++, b++; return *a - *b; }
+typedef void FILE;
+#define stderr 0
+static void fprintf(FILE *f, const char *s, ...) {}
+#define memset(p, v, n) ((p)[0] = (p)[1] = 0)
 int SCREEN_W, SCREEN_H; static long T; static void (*CB)(int, int, int);
-static int g_touch_last_x, g_touch_last_y;
+static int g_touch_last_x[2], g_touch_last_y[2];
 static long now_us(void) { return T; }
 static void ev_raw(int ui, int t, int c, int v) { CB(t, c, v); }
 """ + re.search(r"#define LANDSCAPE_BOOST.*", src).group(0) + "\n" + "\n".join(
-    [func("touch_no_repeat"), func("display_to_raw"), '#include "glide.h"', "static int g_glide_ui;",
+    [func("touch_no_repeat_slot"), func("display_to_raw"), '#include "glide.h"', "static int g_glide_ui;",
      func("glide_touch"), func("do_glide_swipe")]) + """
 #define API __declspec(dllexport)
-API void init(int w, int h, void (*cb)(int, int, int)) { SCREEN_W = w; SCREEN_H = h; CB = cb; g_touch_last_x = g_touch_last_y = 0; }
+API void init(int w, int h, void (*cb)(int, int, int)) { SCREEN_W = w; SCREEN_H = h; CB = cb; memset(g_touch_last_x, 0, 0); memset(g_touch_last_y, 0, 0); }
 API void flick(long t, int rot, const char *d, int m, int ms) { T = t; do_glide_swipe(1, rot, d, m, ms); }
 API void step(long t) { T = t; glide_step(t); }
 API void end(long t) { T = t; glide_end(t); }
@@ -57,23 +61,29 @@ CB = ctypes.CFUNCTYPE(None, ctypes.c_int, ctypes.c_int, ctypes.c_int)
 
 def run(flicks, w=1080, h=2400, rot=0, ms=200, quit_at=None):
     """flicks: [(ms, direction, mult)]. Returns touches, each a list of (ms, x, y) in display pixels."""
-    abs_now, slot, frame = {}, {}, {}
-    touches, t = [], 0
+    S = [dict(now={}, slot={}, frame={}, tr=None) for _ in range(2)]   # two fingers
+    touches, t, cur = [], 0, 0
     def event(typ, code, val):
-        if typ == 3:
-            if code != 0x2f and abs_now.get(code, 0 if code != 0x39 else -1) == val: return   # kernel drops it
-            abs_now[code] = val; frame[code] = val
+        nonlocal cur
+        if typ == 3 and code == 0x2f: cur = val
+        elif typ == 3 and code >= 0x30:
+            f = S[cur]
+            if f["now"].get(code, 0 if code != 0x39 else -1) == val: return   # kernel drops it
+            f["now"][code] = val; f["frame"][code] = val
         elif typ == 0:
-            tid = frame.get(0x39)
-            if tid == -1:
-                slot.clear(); touches[-1].append((t / 1000, None, None))
-            else:
-                if tid is not None: slot.clear(); touches.append([])
-                slot.update(frame)
-                rx, ry = slot.get(0x35, 0), slot.get(0x36, 0)
-                x, y = {0: (rx, ry), 1: (ry, w-1-rx), 2: (w-1-rx, h-1-ry), 3: (h-1-ry, rx)}[rot]
-                touches[-1].append((t / 1000, x, y))
-            frame.clear()
+            for f in S:
+                frame, slot = f["frame"], f["slot"]
+                if not frame: continue
+                tid = frame.get(0x39)
+                if tid == -1:
+                    slot.clear(); f["tr"].append((t / 1000, None, None))
+                else:
+                    if tid is not None: slot.clear(); f["tr"] = []; touches.append(f["tr"])
+                    slot.update(frame)
+                    rx, ry = slot.get(0x35, 0), slot.get(0x36, 0)
+                    x, y = {0: (rx, ry), 1: (ry, w-1-rx), 2: (w-1-rx, h-1-ry), 3: (h-1-ry, rx)}[rot]
+                    f["tr"].append((t / 1000, x, y))
+                frame.clear()
     cb = CB(event); lib.init(w, h, cb)
     todo = sorted(flicks)
     while todo or lib.active():
@@ -85,13 +95,18 @@ def run(flicks, w=1080, h=2400, rot=0, ms=200, quit_at=None):
         assert t < 60_000_000, "finger never lifted"
     return touches
 
+def speeds(touches, axis, t0, t1, win=48):
+    """finger speed (px/s) over windows of win ms, hand-overs included"""
+    mv = [(b[0], b[1+axis] - a[1+axis]) for tr in touches for a, b in zip(tr, tr[1:]) if b[1] is not None]
+    return [sum(d for t, d in mv if a < t <= a + win) * 1000 / win for a in range(t0, t1 - win, 8)]
+
 def check(name, touches, axis, want, n=None, size=None):
     total = 0
     for tr in touches:
         assert tr[-1][1] is None and all(p[1] is not None for p in tr[:-1]), "down/up not paired"
         pts = [p[1 + axis] for p in tr[:-1]]; cross = [p[2 - axis] for p in tr[:-1]]
         assert max(cross) - min(cross) <= 1, (name, "moves sideways")
-        assert min(pts) > size * .1 and max(pts) < size * .9, (name, "too close to an edge", min(pts), max(pts))
+        assert min(pts) > size * .03 and max(pts) < size * .97, (name, "too close to an edge", min(pts), max(pts))
         assert max(abs(p - pts[0]) for p in pts) > 40, (name, "touch so short it's a tap")
         total += pts[-1] - pts[0]
     assert abs(total - want) <= 3 * len(touches), (name, total, want)
@@ -104,7 +119,7 @@ if __name__ == "__main__":
     H = 2400
     check("1 flick", run([(0, "up", 1)]), 1, -200, 1, H)
     check("3 flicks, 300 ms apart, join", run([(i*300, "up", 1) for i in range(3)]), 1, -600, 1, H)
-    check("3 slow flicks stay separate", run([(i*700, "down", 1) for i in range(3)]), 1, 600, 3, H)
+    check("3 slow flicks stay separate", run([(i*1100, "down", 1) for i in range(3)]), 1, 600, 3, H)
     check("12 fast flicks", run([(i*120, "up", 1) for i in range(12)]), 1, -2400, None, H)
     check("multiplier 10", run([(0, "down", 10)]), 1, 2000, None, H)
     check("negative multiplier", run([(0, "down", -2)]), 1, -400, 1, H)
@@ -121,6 +136,10 @@ if __name__ == "__main__":
     tr = run([(0, "up", 1), (150, "left", 2)]); assert len(tr) == 2; print("ok  other axis starts a new touch")
     tr = run([(0, "up", 3)], quit_at=100); assert tr[-1][-1][1] is None; print("ok  quit lifts the finger")
     # the same gesture twice starts on the same pixel: the case that used to read as x=0 / y=0
-    for tr in run([(i*900, "up", 1) for i in range(6)]): assert abs(tr[0][1]-540) <= 1 and abs(tr[0][2]-1440) <= 1, tr[0]
+    for tr in run([(i*1100, "up", 1) for i in range(6)]): assert abs(tr[0][1]-540) <= 1 and abs(tr[0][2]-1440) <= 1, tr[0]
     print("ok  repeated starts keep their coordinates")
+    for gap in (150, 300, 400):                  # regular flicks must give an even speed, also across hand-overs
+        v = speeds(run([(i*gap, "up", -4) for i in range(14)], ms=250), 1, gap*8, gap*13)
+        assert max(v) / min(v) < 1.25, (gap, min(v), max(v))
+        print(f"ok  x4 every {gap} ms: speed {min(v):.0f}..{max(v):.0f} px/s")
     check("small screen", run([(i*150, "up", 1) for i in range(9)], w=720, h=1280), 1, -9*106, None, 1280)

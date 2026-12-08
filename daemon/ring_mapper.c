@@ -277,15 +277,17 @@ int needs_touch(config_t *cfg) {
    across gestures), and Android then reads the missing axis as 0, the screen
    edge (a touch starting at x=0 is a back gesture with gesture navigation). So
    never repeat the last value sent: shift it by 1 px instead. One state per
-   device, shared by every gesture that uses it (touch and ring swipe), reset
-   when the device is created. */
-static int g_touch_last_x = -1, g_touch_last_y = -1;
+   device and finger (slot), shared by every gesture that uses it, reset when
+   the device is created. Only glide swipe uses slot 1. */
+static int g_touch_last_x[2], g_touch_last_y[2];
 
-static void touch_no_repeat(int *rx, int *ry) {
-    if (*rx == g_touch_last_x) *rx += *rx < SCREEN_W - 1 ? 1 : -1;
-    if (*ry == g_touch_last_y) *ry += *ry < SCREEN_H - 1 ? 1 : -1;
-    g_touch_last_x = *rx; g_touch_last_y = *ry;
+static void touch_no_repeat_slot(int slot, int *rx, int *ry) {
+    if (*rx == g_touch_last_x[slot]) *rx += *rx < SCREEN_W - 1 ? 1 : -1;
+    if (*ry == g_touch_last_y[slot]) *ry += *ry < SCREEN_H - 1 ? 1 : -1;
+    g_touch_last_x[slot] = *rx; g_touch_last_y[slot] = *ry;
 }
+
+static void touch_no_repeat(int *rx, int *ry) { touch_no_repeat_slot(0, rx, ry); }
 
 int setup_uinput_touch(void) {
     int ui = open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
@@ -307,10 +309,11 @@ int setup_uinput_touch(void) {
     ud.id.bustype = BUS_VIRTUAL; ud.id.vendor = 0x1234; ud.id.product = 0x567a; ud.id.version = 1;
     ud.absmax[ABS_X] = ud.absmax[ABS_MT_POSITION_X] = SCREEN_W - 1;
     ud.absmax[ABS_Y] = ud.absmax[ABS_MT_POSITION_Y] = SCREEN_H - 1;
-    ud.absmax[ABS_MT_SLOT] = 0;
+    ud.absmax[ABS_MT_SLOT] = 1;                  /* two fingers, for glide swipe */
     ud.absmax[ABS_MT_TRACKING_ID] = 65535;
     if (write(ui, &ud, sizeof(ud)) != (ssize_t)sizeof(ud) || ioctl(ui, UI_DEV_CREATE) < 0) { close(ui); return -1; }
-    g_touch_last_x = g_touch_last_y = 0;         /* a new device starts at 0 */
+    memset(g_touch_last_x, 0, sizeof(g_touch_last_x));   /* a new device starts at 0 */
+    memset(g_touch_last_y, 0, sizeof(g_touch_last_y));
     usleep(300000);                              /* let Android register the device */
     return ui;
 }
@@ -484,17 +487,17 @@ void do_ring_swipe(int ui, int rot, const char *direction, int amount, int durat
 #include "glide.h"
 static int g_glide_ui = -1;
 
-static void glide_touch(int what, int rot, int axis, int pos) {
-    static int tid = 0;
+static void glide_touch(int what, int slot, int rot, int axis, int pos) {
+    static int tid = 0, fingers = 0;
     int ui = g_glide_ui;
+    ev_raw(ui, EV_ABS, ABS_MT_SLOT, slot);
     if (what != GLIDE_UP) {
         int across = (axis == ((rot & 1) ? 1 : 0) ? SCREEN_H : SCREEN_W) / 2;   /* middle of the other axis */
         int rx, ry;
         display_to_raw(rot, axis ? across : pos, axis ? pos : across, &rx, &ry);
-        touch_no_repeat(&rx, &ry);
+        touch_no_repeat_slot(slot, &rx, &ry);
         if (what == GLIDE_DOWN) {
             tid = (tid + 1) & 0xffff;
-            ev_raw(ui, EV_ABS, ABS_MT_SLOT, 0);
             ev_raw(ui, EV_ABS, ABS_MT_TRACKING_ID, tid);
         }
         ev_raw(ui, EV_ABS, ABS_MT_POSITION_X, rx);
@@ -505,8 +508,9 @@ static void glide_touch(int what, int rot, int axis, int pos) {
         ev_raw(ui, EV_ABS, ABS_MT_TRACKING_ID, -1);
     }
     if (what != GLIDE_MOVE) {
-        ev_raw(ui, EV_KEY, BTN_TOUCH, what == GLIDE_DOWN);
-        ev_raw(ui, EV_KEY, BTN_TOOL_FINGER, what == GLIDE_DOWN);
+        fingers += what == GLIDE_DOWN ? 1 : -1;
+        ev_raw(ui, EV_KEY, BTN_TOUCH, fingers > 0);
+        ev_raw(ui, EV_KEY, BTN_TOOL_FINGER, fingers > 0);
     }
     ev_raw(ui, EV_SYN, SYN_REPORT, 0);
 }
@@ -519,6 +523,12 @@ void do_glide_swipe(int ui, int rot, const char *direction, int amount, int dura
     int size = (axis != (rot & 1)) ? SCREEN_H : SCREEN_W;
     int dist = LANDSCAPE_BOOST((amount * size) / 12, rot & 1);
     if (!strcmp(direction, "up") || !strcmp(direction, "left")) dist = -dist;
+    /* how fast do people flick? A few lines per start, for tuning the cruise time */
+    static int logged = 0;
+    if (glide.active && logged < 60) {
+        logged++;
+        fprintf(stderr, "ring_mapper: glide joined after %ld ms\n", (now_us() - glide.flick_at) / 1000);
+    }
     glide_add(now_us(), rot, axis, size, SCREEN_W > SCREEN_H ? SCREEN_W : SCREEN_H, dist, duration_ms);
 }
 
@@ -730,7 +740,7 @@ int main(int argc, char **argv) {
             glide_step(now_us());
             if (g_quit || g_reload) break;
             if (r <= 0) continue;
-            if (glide.active) glide_keep(now_us(), 150);   /* ring is being touched: wait for this flick */
+            if (glide.active) glide_keep(now_us());
             ssize_t n = read(fd, &ev, sizeof(ev));
             if (n != (ssize_t)sizeof(ev)) {
                 if (n < 0 && errno == EINTR && !g_quit && !g_reload) continue;

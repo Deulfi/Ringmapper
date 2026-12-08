@@ -148,7 +148,10 @@ These are Alt swipe and Ring swipe, tested on both phones.
   1.1 s for a 200 ms swipe, about 0.9 s of which is starting the command.
   Alt swipe and Ring swipe avoid that.
 
-## Glide swipe (2026-12-08)
+## Glide swipe, first version (2026-12-08)
+
+Replaced the same day, see the next section. The title-bar, sideways and Android 7
+findings still hold.
 
 Tested with a fake ring (uinput device replaying the recorded flicks) and a
 test app that logs touches, scroll position and clicks, with a native
@@ -177,6 +180,28 @@ tested with the real ring. `daemon/test_glide.py` checks the same code on a PC.
   a normal fling.
 - Landscape doesn't work on Android 7: `dumpsys window displays` doesn't print
   the rotation there.
+
+## Glide swipe, steady speed (2026-12-08)
+
+The first version still felt like starting and stopping on the Mi with the real
+ring (multiplier -4, speed 250). It braked after every flick, and at that
+length it lifted and started again on nearly every one. Now the speed stays
+level for the speed setting + 200 ms after each flick, then brakes over 300 ms. When
+the finger runs out of screen, a second one goes down before the first lifts.
+
+Page speed on the Cubot (fake ring, 14 flicks with +-40 ms jitter, multiplier
+-4, speed 250, `ListView` and WebView 91), measured over 80 ms windows:
+
+| | First version | Steady speed |
+|---|---|---|
+| Flicks 300 ms apart | 125-8,325 px/s | 1,062-1,675 px/s |
+| Flicks 400 ms apart | 50-5,975 px/s | 788-1,225 px/s |
+| Touches per run | 9-12 | 1 |
+
+Scrolled distance was 5,820-5,950 px (5,964 ideal). The first version overshot
+in the list (up to 11,679 px), because lifting while moving added flings. The
+two-finger hand-over caused no clicks. Not tested: newer WebViews, and apps
+with their own two-finger gestures.
 
 ## Stop or Apply right after the ring disconnected (2026-12-08)
 
