@@ -13,6 +13,7 @@ object Config {
         "swipe" to "Touch swipe",
         "alt_swipe" to "Alt swipe",
         "ring_swipe" to "Ring swipe",
+        "glide_swipe" to "Glide swipe",
         "dpad_up" to "D-pad up",
         "dpad_down" to "D-pad down",
         "dpad_left" to "D-pad left",

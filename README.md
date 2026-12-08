@@ -52,7 +52,7 @@ The background process does not survive a reboot.
 | Action | Typical use |
 |---|---|
 | Scroll up / down | Scroll web pages, feeds, readers |
-| Touch swipe / Ring swipe / Alt swipe | Fake finger swipe, see [Swipes](#swipes) below |
+| Touch swipe / Glide swipe / Ring swipe / Alt swipe | Fake finger swipe, see [Swipes](#swipes) below |
 | D-pad up / down / left / right | Next or previous page/chapter in many readers, TV-style navigation |
 | Page up / down | Page-wise scrolling |
 | Volume up / down | Page turning in readers that support volume keys (Moon+ Reader, Librera, ReadEra…) |
@@ -64,18 +64,19 @@ The **multiplier** repeats the action (for example 3 = three scroll steps per sw
 
 ### Swipes
 
-There are three swipe actions because they feel different, and one is a
-fallback. For all three, the **multiplier** sets the distance (negative =
+There are four swipe actions because they feel different, and one is a
+fallback. For all four, the **multiplier** sets the distance (negative =
 reverse) and the **speed** field sets how long the swipe takes. Shorter means
 a harder fling.
 
 | Swipe | What it does | Cost |
 |---|---|---|
 | **Touch swipe** | A straight swipe at constant speed through Ring Mapper's own virtual touchscreen. Use this one first. | Cheap: no extra process per swipe |
+| **Glide swipe** | Swipes add up. The finger stays on the screen for a moment, and each further ring swipe pushes the same finger on, so quick swipes become one longer, faster movement. It slows down by itself and stops without a fling. Swiping the other way turns it around. A higher speed value makes it smoother. | Cheap, same as Touch swipe |
 | **Ring swipe** | A short, accelerating flick like the ring's own gesture, but with a sensible length. In landscape it's half as long, so one setting suits both orientations. | Cheap, same as Touch swipe |
 | **Alt swipe** | The same straight swipe as Touch swipe, but sent with Android's `input` command, without a virtual touchscreen. A fallback if the virtual touchscreen misbehaves on your phone. | Expensive: starts a Java process per swipe, which delays each swipe (about 0.9 s on an older phone) |
 
-Touch swipe and Alt swipe are 25% longer in landscape, so the same setting
+Touch swipe, Glide swipe and Alt swipe are 25% longer in landscape, so the same setting
 feels similar in both orientations.
 
 ## Troubleshooting

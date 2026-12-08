@@ -7,6 +7,7 @@
 #include <time.h>
 #include <dirent.h>
 #include <signal.h>
+#include <poll.h>
 #include <sys/inotify.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -258,13 +259,14 @@ void do_input_swipe(const char *direction, int amount, int duration_ms) {
     system(cmd);
 }
 
-/* ---- virtual touchscreen ("swipe" and "ring_swipe") ----
+/* ---- virtual touchscreen ("swipe", "ring_swipe" and "glide_swipe") ----
    Swipes injected by our own uinput touchscreen: no process start per swipe. */
 
 int needs_touch(config_t *cfg) {
     const char *vals[4] = {cfg->up, cfg->down, cfg->left, cfg->right};
     for (int i = 0; i < 4; i++)
-        if (!strcmp(vals[i], "swipe") || !strcmp(vals[i], "ring_swipe")) return 1;
+        if (!strcmp(vals[i], "swipe") || !strcmp(vals[i], "ring_swipe") ||
+            !strcmp(vals[i], "glide_swipe")) return 1;
     return 0;
 }
 
@@ -478,6 +480,48 @@ void do_ring_swipe(int ui, int rot, const char *direction, int amount, int durat
     ev_raw(ui, EV_SYN, SYN_REPORT, 0);
 }
 
+/* ---- "glide_swipe": see glide.h ---- */
+#include "glide.h"
+static int g_glide_ui = -1;
+
+static void glide_touch(int what, int rot, int axis, int pos) {
+    static int tid = 0;
+    int ui = g_glide_ui;
+    if (what != GLIDE_UP) {
+        int across = (axis == ((rot & 1) ? 1 : 0) ? SCREEN_H : SCREEN_W) / 2;   /* middle of the other axis */
+        int rx, ry;
+        display_to_raw(rot, axis ? across : pos, axis ? pos : across, &rx, &ry);
+        touch_no_repeat(&rx, &ry);
+        if (what == GLIDE_DOWN) {
+            tid = (tid + 1) & 0xffff;
+            ev_raw(ui, EV_ABS, ABS_MT_SLOT, 0);
+            ev_raw(ui, EV_ABS, ABS_MT_TRACKING_ID, tid);
+        }
+        ev_raw(ui, EV_ABS, ABS_MT_POSITION_X, rx);
+        ev_raw(ui, EV_ABS, ABS_MT_POSITION_Y, ry);
+        ev_raw(ui, EV_ABS, ABS_X, rx);
+        ev_raw(ui, EV_ABS, ABS_Y, ry);
+    } else {
+        ev_raw(ui, EV_ABS, ABS_MT_TRACKING_ID, -1);
+    }
+    if (what != GLIDE_MOVE) {
+        ev_raw(ui, EV_KEY, BTN_TOUCH, what == GLIDE_DOWN);
+        ev_raw(ui, EV_KEY, BTN_TOOL_FINGER, what == GLIDE_DOWN);
+    }
+    ev_raw(ui, EV_SYN, SYN_REPORT, 0);
+}
+
+/* One ring flick; same direction and length per multiplier as Touch swipe. */
+void do_glide_swipe(int ui, int rot, const char *direction, int amount, int duration_ms) {
+    if (!direction || ui < 0) return;
+    g_glide_ui = ui;
+    int axis = !strcmp(direction, "up") || !strcmp(direction, "down");
+    int size = (axis != (rot & 1)) ? SCREEN_H : SCREEN_W;
+    int dist = LANDSCAPE_BOOST((amount * size) / 12, rot & 1);
+    if (!strcmp(direction, "up") || !strcmp(direction, "left")) dist = -dist;
+    glide_add(now_us(), rot, axis, size, SCREEN_W > SCREEN_H ? SCREEN_W : SCREEN_H, dist, duration_ms);
+}
+
 /* Push the (unavoidable) pointer against the right screen edge.
    The arrow is drawn right of its hotspot, so at the right edge it is almost
    entirely off screen, while the hotspot stays over the app (the bottom edge
@@ -661,12 +705,21 @@ int main(int argc, char **argv) {
         int start_x = -1, last_x = -1, start_y = -1, last_y = -1;
         struct input_event ev;
         for (;;) {
+            if (glide.active) {                  /* keep the finger moving between ring events */
+                struct pollfd pfd = { .fd = fd, .events = POLLIN };
+                long wait = glide.last_step + GLIDE_FRAME_US - now_us();
+                int r = poll(&pfd, 1, wait > 0 ? (int)((wait + 999) / 1000) : 0);
+                glide_step(now_us());
+                if (g_quit || g_reload) break;
+                if (r <= 0) continue;
+                glide_keep(now_us(), 150);       /* ring is being touched: wait for this flick */
+            }
             ssize_t n = read(fd, &ev, sizeof(ev));
             if (n != (ssize_t)sizeof(ev)) {
                 if (n < 0 && errno == EINTR && !g_quit && !g_reload) continue;
                 break;                           /* ENODEV = ring gone, or reload/quit */
             }
-            if (ui_touch >= 0 && (ev.type == EV_ABS || (ev.type == EV_KEY && ev.code == BTN_TOUCH && ev.value)))
+            if (ui_touch >= 0 && !glide.active && (ev.type == EV_ABS || (ev.type == EV_KEY && ev.code == BTN_TOUCH && ev.value)))
                 rotation_prefetch();             /* finger down: look up rotation meanwhile */
             if (ev.type == EV_ABS && (ev.code == ABS_X || ev.code == ABS_MT_POSITION_X)) {
                 last_x = ev.value; if (start_x < 0) start_x = last_x;
@@ -685,6 +738,7 @@ int main(int argc, char **argv) {
                     else        { action = cfg.right; mult = cfg.right_mult; direction = "right"; }
                 }
                 if (action) {
+                    if (strcmp(action, "glide_swipe")) glide_end(now_us());   /* one finger at a time */
                     if (!strcmp(action, "alt_swipe")) {
                         do_input_swipe(direction, mult, cfg.swipe_duration_ms);
                     } else if (!strcmp(action, "swipe")) {
@@ -695,6 +749,11 @@ int main(int argc, char **argv) {
                         int rot = rotation_read();
                         if (rot != last_rot) { fprintf(stderr, "ring_mapper: ring swipe, rotation %d\n", rot * 90); last_rot = rot; }
                         do_ring_swipe(ui_touch, rot, direction, mult, cfg.swipe_duration_ms);
+                    } else if (!strcmp(action, "glide_swipe")) {
+                        /* the lookup takes a while: a running swipe keeps its rotation */
+                        int rot = glide.active ? glide.rot : rotation_read();
+                        if (rot != last_rot) { fprintf(stderr, "ring_mapper: glide swipe, rotation %d\n", rot * 90); last_rot = rot; }
+                        do_glide_swipe(ui_touch, rot, direction, mult, cfg.swipe_duration_ms);
                     } else {
                         for (int i = 0; i < mult; i++) do_action(ui_wheel, ui_keys, action);
                     }
@@ -703,6 +762,7 @@ int main(int argc, char **argv) {
                 start_x = last_x = start_y = last_y = -1;
             }
         }
+        glide_end(now_us());                     /* never leave the finger down */
         rotation_drop();
         ioctl(fd, EVIOCGRAB, 0);
         close(fd);

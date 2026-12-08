@@ -147,3 +147,18 @@ These are Alt swipe and Ring swipe, tested on both phones.
 - **Speed of `input touchscreen swipe`** (Touch swipe): on the Huawei it took
   1.1 s for a 200 ms swipe, about 0.9 s of which is starting the command.
   Alt swipe and Ring swipe avoid that.
+
+## Glide swipe (PC simulation only, 2026-12-08)
+
+**Not tested on a phone yet.** `daemon/test_glide.py` runs the daemon's glide
+code on a PC against a model of the kernel and Android's touch slots.
+
+- The ring only sends finished ~45 ms flicks, so "still swiping" can't be read
+  from it. A flick counts as the same swipe if it comes within 350 ms.
+- Checked in the model: joined flicks add up to the exact distance, every
+  touch starts with both coordinates, all four rotations, the finger always
+  lifts, and it stands still for more than 40 ms before the final lift.
+- When the finger runs out of screen it lifts while moving and goes down again
+  8 ms later at the other end. **To check on a phone:** whether that is visible.
+- **To check on a phone:** whether a real touch is ignored while the virtual
+  finger is still down (350 ms after the last flick, longer at high speed values).
