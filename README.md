@@ -42,7 +42,7 @@ at boot** also works if your Shizuku starts at boot.
 | Action | Good for |
 |---|---|
 | Scroll up / down | Web pages, feeds |
-| Touch, Glide, Ring or Alt swipe | Apps that need a finger swipe, see below |
+| Touch, Ring or Alt swipe | Apps that need a finger swipe, see below |
 | D-pad, Page up / down | Page or chapter turns in many readers |
 | Volume up / down | Readers that turn pages with the volume keys |
 | Media previous / next / play-pause | Music, podcasts, audiobooks |
@@ -57,10 +57,9 @@ These imitate a finger on the screen. Here the multiplier sets the distance, and
 a negative value reverses the direction. **Swipe speed** is the duration in
 milliseconds: lower is faster.
 
-- **Touch swipe**: a plain, straight swipe. Start with this one.
-- **Glide swipe**: keeps the page moving while you keep swiping, then stops
-  softly. If it slows down between swipes, raise the swipe speed value. Best for
-  up and down; sideways it can trigger a long-press.
+- **Touch swipe**: start with this one. Up and down, the page keeps moving while
+  you keep swiping, then stops softly. If it slows down between swipes, raise the
+  swipe speed value. Left and right are plain, single swipes.
 - **Ring swipe**: a short flick.
 - **Alt swipe**: slower to react. Use it only if the others don't work on your phone.
 

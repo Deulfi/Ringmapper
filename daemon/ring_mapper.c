@@ -259,14 +259,13 @@ void do_input_swipe(const char *direction, int amount, int duration_ms) {
     system(cmd);
 }
 
-/* ---- virtual touchscreen ("swipe", "ring_swipe" and "glide_swipe") ----
+/* ---- virtual touchscreen ("swipe" and "ring_swipe") ----
    Swipes injected by our own uinput touchscreen: no process start per swipe. */
 
 int needs_touch(config_t *cfg) {
     const char *vals[4] = {cfg->up, cfg->down, cfg->left, cfg->right};
     for (int i = 0; i < 4; i++)
-        if (!strcmp(vals[i], "swipe") || !strcmp(vals[i], "ring_swipe") ||
-            !strcmp(vals[i], "glide_swipe")) return 1;
+        if (!strcmp(vals[i], "swipe") || !strcmp(vals[i], "ring_swipe")) return 1;
     return 0;
 }
 
@@ -363,7 +362,7 @@ static void ev_raw(int ui, int type, int code, int value) {
     write(ui, &ev, sizeof(ev));
 }
 
-/* "swipe" (Touch swipe): a straight swipe at constant speed, same geometry as
+/* "swipe" (Touch swipe) to the left or right: a straight swipe at constant speed, same geometry as
    do_input_swipe, injected through the virtual touchscreen. */
 void do_uinput_swipe(int ui, int rot, const char *direction, int amount, int duration_ms) {
     if (!direction || ui < 0) return;
@@ -483,7 +482,7 @@ void do_ring_swipe(int ui, int rot, const char *direction, int amount, int durat
     ev_raw(ui, EV_SYN, SYN_REPORT, 0);
 }
 
-/* ---- "glide_swipe": see glide.h ---- */
+/* ---- "swipe" (Touch swipe) up or down: see glide.h ---- */
 #include "glide.h"
 static int g_glide_ui = -1;
 
@@ -515,7 +514,7 @@ static void glide_touch(int what, int slot, int rot, int axis, int pos) {
     ev_raw(ui, EV_SYN, SYN_REPORT, 0);
 }
 
-/* One ring flick; same direction and length per multiplier as Touch swipe. */
+/* One ring flick; same direction and length per multiplier as do_uinput_swipe. */
 void do_glide_swipe(int ui, int rot, const char *direction, int amount, int duration_ms) {
     if (!direction || ui < 0) return;
     g_glide_ui = ui;
@@ -765,22 +764,21 @@ int main(int argc, char **argv) {
                     else        { action = cfg.right; mult = cfg.right_mult; direction = "right"; }
                 }
                 if (action) {
-                    if (strcmp(action, "glide_swipe")) glide_end(now_us());   /* one finger at a time */
+                    /* sideways it doesn't glide: a finger resting on a list row can count as a long-press */
+                    int glides = !strcmp(action, "swipe") && (!strcmp(direction, "up") || !strcmp(direction, "down"));
+                    if (!glides) glide_end(now_us());        /* one finger at a time */
                     if (!strcmp(action, "alt_swipe")) {
                         do_input_swipe(direction, mult, cfg.swipe_duration_ms);
                     } else if (!strcmp(action, "swipe")) {
-                        int rot = rotation_read();
+                        /* the lookup takes a while: a running glide keeps its rotation */
+                        int rot = glide.active ? glide.rot : rotation_read();
                         if (rot != last_rot) { fprintf(stderr, "ring_mapper: touch swipe, rotation %d\n", rot * 90); last_rot = rot; }
-                        do_uinput_swipe(ui_touch, rot, direction, mult, cfg.swipe_duration_ms);
+                        if (glides) do_glide_swipe(ui_touch, rot, direction, mult, cfg.swipe_duration_ms);
+                        else        do_uinput_swipe(ui_touch, rot, direction, mult, cfg.swipe_duration_ms);
                     } else if (!strcmp(action, "ring_swipe")) {
                         int rot = rotation_read();
                         if (rot != last_rot) { fprintf(stderr, "ring_mapper: ring swipe, rotation %d\n", rot * 90); last_rot = rot; }
                         do_ring_swipe(ui_touch, rot, direction, mult, cfg.swipe_duration_ms);
-                    } else if (!strcmp(action, "glide_swipe")) {
-                        /* the lookup takes a while: a running swipe keeps its rotation */
-                        int rot = glide.active ? glide.rot : rotation_read();
-                        if (rot != last_rot) { fprintf(stderr, "ring_mapper: glide swipe, rotation %d\n", rot * 90); last_rot = rot; }
-                        do_glide_swipe(ui_touch, rot, direction, mult, cfg.swipe_duration_ms);
                     } else {
                         for (int i = 0; i < mult; i++) do_action(ui_wheel, ui_keys, action);
                     }

@@ -1,4 +1,4 @@
-/* "glide_swipe": one movement that keeps going while ring swipes keep coming.
+/* "swipe" (Touch swipe) up or down: one movement that keeps going while ring swipes keep coming.
 
    The ring only reports finished ~45 ms flicks, so there is no "still holding"
    to follow. Instead every flick adds distance to a finger that stays down.

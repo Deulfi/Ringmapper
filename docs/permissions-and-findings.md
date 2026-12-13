@@ -150,6 +150,9 @@ These are Alt swipe and Ring swipe, tested on both phones.
 
 ## Glide swipe, first version (2026-12-08)
 
+Glide swipe is no longer a separate action: since 2026-12-13 it is how Touch
+swipe works for up and down.
+
 Replaced the same day, see the next section. The title-bar, sideways and Android 7
 findings still hold.
 

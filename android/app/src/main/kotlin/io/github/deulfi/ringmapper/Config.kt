@@ -13,7 +13,6 @@ object Config {
         "swipe" to "Touch swipe",
         "alt_swipe" to "Alt swipe",
         "ring_swipe" to "Ring swipe",
-        "glide_swipe" to "Glide swipe",
         "dpad_up" to "D-pad up",
         "dpad_down" to "D-pad down",
         "dpad_left" to "D-pad left",
@@ -37,7 +36,8 @@ object Config {
     fun prefs(ctx: Context) = ctx.getSharedPreferences("config", Context.MODE_PRIVATE)
 
     fun name(ctx: Context) = prefs(ctx).getString("name", "JX-11")!!
-    fun action(ctx: Context, d: String) = prefs(ctx).getString(d, DEFAULTS[d])!!
+    /** "glide_swipe" was a separate action in test builds, now it's how Touch swipe works. */
+    fun action(ctx: Context, d: String) = prefs(ctx).getString(d, DEFAULTS[d])!!.let { if (it == "glide_swipe") "swipe" else it }
     fun key(ctx: Context, d: String) = prefs(ctx).getInt("${d}_key", 22)
     fun mult(ctx: Context, d: String) = prefs(ctx).getInt("${d}_mult", 1)
     fun swipeMs(ctx: Context) = prefs(ctx).getInt("swipe_duration_ms", 200)
