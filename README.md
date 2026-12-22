@@ -9,7 +9,7 @@ Works without root through [Shizuku](https://shizuku.rikka.app/), or with root.
 <img width="240" height="240" alt="JX-11 ring" src="https://github.com/user-attachments/assets/48cfa59f-4ef1-4b41-a216-cbb417a7c481" />
 
 Out of the box, one swipe on these rings can throw you to the end of the page.
-They act as a touchpad and don't send key presses, so apps like Key Mapper
+They act as a touchscreen and don't send key presses, so apps like Key Mapper
 can't remap them. Ring Mapper reads the ring directly and runs the action you
 picked instead.
 
@@ -46,8 +46,7 @@ at boot** also works if your Shizuku starts at boot.
 | D-pad, Page up / down | Page or chapter turns in many readers |
 | Volume up / down | Readers that turn pages with the volume keys |
 | Media previous / next / play-pause | Music, podcasts, audiobooks |
-| Space, Enter, Back | |
-| Custom keycode | Any [Android keycode](https://developer.android.com/reference/android/view/KeyEvent#constants_1) |
+| Space, Enter, Back, Custom keycode | Anything else. Custom takes any [Android keycode](https://developer.android.com/reference/android/view/KeyEvent#constants_1) |
 
 The **multiplier** repeats an action, so 3 means three scroll steps per swipe.
 
@@ -77,8 +76,9 @@ milliseconds: lower is faster.
 
 There is also a Magisk / APatch / KernelSU module with a WebUI, if you prefer
 that over the app. It starts at boot. Install the ZIP from
-[Releases](../../releases) in your root manager. Use either the module or the
-app, not both.
+[Releases](../../releases) in your root manager. Magisk needs an extra app to open
+the WebUI, such as [KsuWebUIStandalone](https://github.com/5ec1cff/KsuWebUIStandalone).
+Use either the module or the app, not both.
 
 ## Building
 
