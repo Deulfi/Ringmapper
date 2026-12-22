@@ -21,23 +21,9 @@ button{margin-top:20px;width:100%;padding:12px;font-size:16px;border:none;border
 <h2>Ring Mapper Config</h2>
 <label>Device name (from getevent)<input id="name" value="JX-11"></label>
 
-<label>Swipe Up<select id="up"></select></label>
-<label id="up_key_wrap" style="display:none">Up custom Android keycode<input id="up_key" type="number" min="1" max="999" value="22"></label>
-<label>Up multiplier<input id="up_mult" type="number" min="-50" max="50" value="1"></label>
+<div id="dirs"></div>
 
-<label>Swipe Down<select id="down"></select></label>
-<label id="down_key_wrap" style="display:none">Down custom Android keycode<input id="down_key" type="number" min="1" max="999" value="22"></label>
-<label>Down multiplier<input id="down_mult" type="number" min="-50" max="50" value="1"></label>
-
-<label>Swipe Left<select id="left"></select></label>
-<label id="left_key_wrap" style="display:none">Left custom Android keycode<input id="left_key" type="number" min="1" max="999" value="22"></label>
-<label>Left multiplier<input id="left_mult" type="number" min="-50" max="50" value="1"></label>
-
-<label>Swipe Right<select id="right"></select></label>
-<label id="right_key_wrap" style="display:none">Right custom Android keycode<input id="right_key" type="number" min="1" max="999" value="22"></label>
-<label>Right multiplier<input id="right_mult" type="number" min="-50" max="50" value="1"></label>
-
-<label>Swipe speed/intensity (ms) — lower = faster fling, higher = slower/shorter<input id="swipe_duration_ms" type="number" min="10" max="2000" value="200"></label>
+<label>Swipe speed (ms): lower = faster<input id="swipe_duration_ms" type="number" min="10" max="2000" value="200"></label>
 <button class="apply" onclick="applyConfig()">Apply</button>
 <button class="stop" onclick="stopDaemon()">Stop</button>
 <p id="status"></p>
@@ -66,10 +52,18 @@ const ACTIONS = [
   ["custom","Custom keycode…"],
   ["none","None"],
 ];
+const DIRS = ["up","down","left","right"];
 const LEGACY = { page_prev: "dpad_left", page_next: "dpad_right" };
 const MOD = "/data/adb/modules/ring_mapper";
 const BIN = `${MOD}/ring_mapper`;
 const CFG = `${MOD}/config.txt`;
+
+document.getElementById("dirs").innerHTML = DIRS.map(d=>{
+  const D = d[0].toUpperCase() + d.slice(1);
+  return `<label>Swipe ${D}<select id="${d}"></select></label>
+<label id="${d}_key_wrap" style="display:none">${D} custom Android keycode<input id="${d}_key" type="number" min="1" max="999" value="22"></label>
+<label>${D} multiplier<input id="${d}_mult" type="number" min="-50" max="50" value="1"></label>`;
+}).join("");
 
 function toggleKey(d){
   document.getElementById(d+"_key_wrap").style.display =
@@ -77,7 +71,7 @@ function toggleKey(d){
 }
 
 function populate(cur){
-  ["up","down","left","right"].forEach(d=>{
+  DIRS.forEach(d=>{
     let v = LEGACY[cur[d]] || cur[d] || "none";
     if (v.startsWith("key:")) { document.getElementById(d+"_key").value = v.slice(4); v = "custom"; }
     const sel = document.getElementById(d);
@@ -98,7 +92,7 @@ function onLoad(errno, stdout){
   stdout.split("\n").forEach(l=>{ const [k,v]=l.split("="); if(k&&v) cfg[k.trim()]=v.trim(); });
   document.getElementById("name").value = cfg.name || "JX-11";
   populate(cfg);
-  ["up","down","left","right"].forEach(d=>{
+  DIRS.forEach(d=>{
     document.getElementById(d+"_mult").value = cfg[d+"_mult"] || "1";
   });
   document.getElementById("swipe_duration_ms").value = cfg.swipe_duration_ms || "200";
@@ -107,7 +101,7 @@ function onLoad(errno, stdout){
 function clamp(id, min, max){
   const el = document.getElementById(id);
   let v = parseInt(el.value, 10);
-  if (isNaN(v)) v = min;
+  if (isNaN(v)) v = Number(el.defaultValue);
   v = Math.max(min, Math.min(max, v));
   el.value = v;
   return v;
@@ -115,38 +109,28 @@ function clamp(id, min, max){
 
 function applyConfig(){
   const name = document.getElementById("name").value.trim();
-  const up = actionOf("up");
-  const down = actionOf("down");
-  const left = actionOf("left");
-  const right = actionOf("right");
-
-  const up_mult = clamp("up_mult", -50, 50);
-  const down_mult = clamp("down_mult", -50, 50);
-  const left_mult = clamp("left_mult", -50, 50);
-  const right_mult = clamp("right_mult", -50, 50);
-  const swipe_duration_ms = clamp("swipe_duration_ms", 10, 2000);
-
-  const body = `name=${name}\nup=${up}\ndown=${down}\nleft=${left}\nright=${right}\n`
-    + `up_mult=${up_mult}\ndown_mult=${down_mult}\nleft_mult=${left_mult}\nright_mult=${right_mult}\n`
-    + `swipe_duration_ms=${swipe_duration_ms}\n`;
+  const body = [`name=${name}`,
+    ...DIRS.map(d=>`${d}=${actionOf(d)}`),
+    ...DIRS.map(d=>`${d}_mult=${clamp(d+"_mult", -50, 50)}`),
+    `swipe_duration_ms=${clamp("swipe_duration_ms", 10, 2000)}`].join("\n");
 
   // running daemon: reload config (SIGHUP); otherwise start it detached
-  const cmd = `cat > ${CFG} << 'EOF'\n${body}EOF\n`
+  const cmd = `cat > ${CFG} << 'EOF' || exit 1\n${body}\nEOF\n`
     + `if pkill -HUP -f '^${BIN}'; then echo reloaded; else ${BIN} -d -l ${MOD}/log.txt ${CFG}; echo "started $?"; fi`;
   ksu.exec(cmd, "{}", "onApply");
 }
-function onApply(errno, stdout){
+function onApply(errno, stdout, stderr){
   const out = (stdout || "").trim();
   document.getElementById("status").innerText =
     out === "reloaded" ? "Applied (config reloaded)." :
     out === "started 0" ? "Applied and started." :
     out === "started 4" ? "Another ring_mapper is already running (the app?). Stop it there first." :
-    "Applied. " + out;
+    "Failed: " + [out, stderr].filter(Boolean).join(" ");
 }
 function stopDaemon(){
   ksu.exec("pkill -f /ring_mapper/service.sh; pkill -f /ring_mapper/ring_mapper; exit 0", "{}", "onStop");
 }
-function onStop(errno){
+function onStop(){
   document.getElementById("status").innerText = "Daemon stopped.";
 }
 
