@@ -10,7 +10,8 @@ Test phones:
 | Huawei/Honor BKL-L09 | 10 (EMUI) | Shizuku (adb shell user) |
 | Xiaomi Mi 11 Lite 5G (renoir) | 16 (LineageOS 23.2, APatch) | root (`su`) |
 
-Tests ran on 2026-11-26.
+Tests ran on 2026-11-26, before Touch swipe up and down started to glide; that has
+its own section below.
 
 ## What needs more than a normal app
 
@@ -19,7 +20,7 @@ The daemon needs two things that a normal app can't do:
 1. **Open the ring's input device** (`/dev/input/eventN`). This is needed to
    read the ring's touches and to grab it.
 2. **Open `/dev/uinput`** to create the virtual devices: the scroll wheel,
-   the keys, and the touchscreen used by Alt swipe and Ring swipe.
+   the keys, and the touchscreen used by Touch swipe and Ring swipe.
 
 The exclusive grab (`EVIOCGRAB`) is **not** a separate permission. It's an
 `ioctl` on a device you have already opened. Whoever can open the device can
@@ -49,7 +50,7 @@ neither group.
 
 ### Test: Android's `input` command from an app
 
-"Touch swipe" and custom keycodes (`key:N`) use Android's `input` command
+"Alt swipe" and custom keycodes (`key:N`) use Android's `input` command
 instead of `/dev/uinput`. Run from the test app, it fails on both phones with
 a `SecurityException`: injecting events needs the `INJECT_EVENTS`
 permission. From `adb shell` it works. So those actions also need the shell
@@ -81,7 +82,7 @@ anything wasn't checked.
 
 The ring sleeps and reconnects over Bluetooth, so its input device appears
 again. A fake ring was used here: a uinput device with the JX-11's axes,
-replaying the recorded gesture with no X. It drove the real daemon (Alt
+replaying the recorded gesture with no X. It drove the real daemon (Touch
 swipe only), with the screen on and unlocked, in Settings, with gesture
 navigation.
 
@@ -92,7 +93,7 @@ navigation.
   gesture.
 - Fixed daemon (commit 6b5f73d, polls every 5 ms until it can open the
   ring): 0 events leaked at 30, 100, 200 and 300 ms, as shell and as root, 3
-  runs each. No back gesture. Alt swipes still worked right after a
+  runs each. No back gesture. Touch swipes still worked right after a
   reconnect, in portrait and both landscape rotations.
 - Control: the same listener with the old daemon saw 2–4 events at 30 ms and
   11 at 100 ms, so the 0s above are real. At 5 ms the listener attaches too
@@ -115,19 +116,19 @@ the same pattern every time, whether swiped fast or slow:
 
 ## Things found by testing the virtual touchscreen
 
-These are Alt swipe and Ring swipe, tested on both phones.
+These are Touch swipe and Ring swipe, tested on both phones.
 
 - **Repeated values are dropped.** The kernel drops an `ABS_*` value equal to
   the device's current one. Since Android clears a touch slot when the finger
   lifts, a coordinate missing from a new touch's first frame reads as 0, the
   screen edge. Seen as: sideways swipes going vertical, the status bar
-  opening, and (with gesture navigation, Mi) a back gesture when Alt swipe
+  opening, and (with gesture navigation, Mi) a back gesture when Touch swipe
   and Ring swipe were mixed. Fixed by never repeating the last value sent on
   that device (±1 px). Checked with `getevent`: every touch's first frame has
   both X and Y, for mixed sequences in portrait and both landscape
   rotations. On the Mi the old code left Settings through the back gesture,
   and the fixed code stays. This was one cause of back gestures. The other
-  was the reconnect leak above, which happens with Alt swipe alone.
+  was the reconnect leak above, which happens with Touch swipe alone.
 - **Rotation.** Android rotates the virtual touchscreen like a built-in one,
   so coordinates are converted from screen to panel orientation. Checked
   with the pointer-location overlay in 0°, 90° and 270° on both phones.
@@ -144,56 +145,27 @@ These are Alt swipe and Ring swipe, tested on both phones.
   within about 100 ms (×1/50: 4 swipes ≈ 12,600 px instead of ≈ 3,500). In a
   native list there was only slight stacking. That's app behavior and
   happens with a finger too.
-- **Speed of `input touchscreen swipe`** (Touch swipe): on the Huawei it took
+- **Speed of `input touchscreen swipe`** (Alt swipe): on the Huawei it took
   1.1 s for a 200 ms swipe, about 0.9 s of which is starting the command.
-  Alt swipe and Ring swipe avoid that.
+  Touch swipe and Ring swipe avoid that.
 
-## Glide swipe, first version (2026-12-08)
-
-Glide swipe is no longer a separate action: since 2026-12-13 it is how Touch
-swipe works for up and down.
-
-Replaced the same day, see the next section. The title-bar, sideways and Android 7
-findings still hold.
+## Touch swipe up and down: gliding (2026-12-08)
 
 Tested with a fake ring (uinput device replaying the recorded flicks) and a
 test app that logs touches, scroll position and clicks, with a native
 `ListView` and a `WebView`. Phones: Huawei BKL-L09 (Android 10, shell user) and
-Cubot MAX (Android 7.1.2, root; older than the app supports, daemon only). Not
-tested with the real ring. `daemon/test_glide.py` checks the same code on a PC.
+Cubot MAX (Android 7.1.2, root; older than the app supports, daemon only).
+`daemon/test_glide.py` checks the same code on a PC.
 
-- The ring only sends finished ~45 ms flicks, so "still swiping" can't be read
-  from it. A flick counts as the same swipe if it comes within 350 ms.
-- Flicks 130-300 ms apart join. 12 flicks at 130 ms scroll about 2,100-2,300 px
-  on the Huawei (2,160 ideal) and 1,210-1,240 px on the Cubot (1,272 ideal).
-  Nothing moves after the final lift (1-2 px), so there is no fling.
-- Out of screen: the finger lifts and goes down again 8 ms later. In a WebView
-  trace on the Cubot the page stood still for one frame (33 ms between updates).
-- **Where the finger goes down matters.** At 20% of the height it hit the app's
-  title bar in landscape and nothing scrolled. Now 40% there, 25% in portrait.
-- **Very fast steps overshoot.** At a duration of 30 ms the native list on the
-  Huawei jumped back about 220 px over 6 flicks. 100 ms didn't, so that's the minimum.
-- **Sideways on a vertical list is a long-press.** List rows don't cancel a
-  press when the finger moves sideways inside them, and Glide holds long enough.
-- A touch sent with `input touchscreen` during a glide takes over: Android
-  cancels the glide. The next time the glide finger goes down (a flick, or
-  running out of screen) it cancels that touch in turn. On the Cubot both were
-  cancelled.
-- If the ring disconnects mid-glide, the finger lifts while moving, so there is
-  a normal fling.
-- Landscape doesn't work on Android 7: `dumpsys window displays` doesn't print
-  the rotation there.
+The ring only sends finished ~45 ms flicks, so "still swiping" can't be read from
+it. A first version braked after every flick. On the Mi with the real ring
+(multiplier -4, speed 250) that felt like starting and stopping, and at that
+length it lifted and started again on nearly every flick. Now the speed stays
+level for the speed setting + 200 ms after each flick, then brakes over 300 ms.
+When the finger runs out of screen, a second one goes down before the first lifts.
 
-## Glide swipe, steady speed (2026-12-08)
-
-The first version still felt like starting and stopping on the Mi with the real
-ring (multiplier -4, speed 250). It braked after every flick, and at that
-length it lifted and started again on nearly every one. Now the speed stays
-level for the speed setting + 200 ms after each flick, then brakes over 300 ms. When
-the finger runs out of screen, a second one goes down before the first lifts.
-
-Page speed on the Cubot (fake ring, 14 flicks with +-40 ms jitter, multiplier
--4, speed 250, `ListView` and WebView 91), measured over 80 ms windows:
+Page speed on the Cubot (14 flicks with +-40 ms jitter, multiplier -4, speed
+250, `ListView` and WebView 91), measured over 80 ms windows:
 
 | | First version | Steady speed |
 |---|---|---|
@@ -205,6 +177,21 @@ Scrolled distance was 5,820-5,950 px (5,964 ideal). The first version overshot
 in the list (up to 11,679 px), because lifting while moving added flings. The
 two-finger hand-over caused no clicks. Not tested: newer WebViews, and apps
 with their own two-finger gestures.
+
+Found with the first version. These don't depend on how the speed is set:
+
+- **Where the finger goes down matters.** At 20% of the height it hit the app's
+  title bar in landscape and nothing scrolled. Now 40% there, 25% in portrait.
+- **Sideways on a vertical list is a long-press.** List rows don't cancel a
+  press when the finger moves sideways inside them, and a gliding finger stays
+  down long enough. So left and right don't glide.
+- A touch sent with `input touchscreen` during a glide takes over: Android
+  cancels the glide. The next time the glide finger goes down it cancels that
+  touch in turn. On the Cubot both were cancelled.
+- If the ring disconnects mid-glide, the finger lifts while moving, so there is
+  a normal fling.
+- Landscape doesn't work on Android 7: `dumpsys window displays` doesn't print
+  the rotation there.
 
 ## Stop or Apply right after the ring disconnected (2026-12-08)
 
