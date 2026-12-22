@@ -1,6 +1,6 @@
 id=ring_mapper
 name=Ring Mapper
-version=v1.2.0
-versionCode=5
+version=v1.2.1
+versionCode=6
 author=deulfi
 description=Remaps Bluetooth ring swipes to configurable actions

@@ -22,8 +22,8 @@ android {
         applicationId = "io.github.deulfi.ringmapper"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.2.1"
         ndk { abiFilters += "arm64-v8a" }   // the daemon is only built for arm64
     }
 
