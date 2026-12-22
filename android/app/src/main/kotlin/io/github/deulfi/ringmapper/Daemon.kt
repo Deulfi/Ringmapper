@@ -8,31 +8,31 @@ import android.util.Base64
  * Files live in /data/local/tmp/ringmapper, which both root and the shell user can use.
  */
 object Daemon {
-    const val DIR = "/data/local/tmp/ringmapper"
+    private const val DIR = "/data/local/tmp/ringmapper"
     private const val BIN = "$DIR/ring_mapper"
     private const val CFG = "$DIR/config.txt"
     private const val LOG = "$DIR/log.txt"
     private const val CANT_STOP = "Could not stop the running ring_mapper (started by root or another user?)"
 
     /** Copy the daemon from the APK's extracted libs (atomic mv, safe while running). */
-    fun install(ctx: Context, p: Priv): Res {
+    private fun install(ctx: Context, p: Priv): Res {
         val src = "${ctx.applicationInfo.nativeLibraryDir}/libringmapper.so"
         return p.run(
             "mkdir -p $DIR && cp '$src' $DIR/.ring_mapper.new && chmod 755 $DIR/.ring_mapper.new" +
-                " && mv -f $DIR/.ring_mapper.new $BIN && chown -R 2000:2000 $DIR 2>/dev/null; [ -x $BIN ]"
+                " && mv -f $DIR/.ring_mapper.new $BIN && { chown -R 2000:2000 $DIR 2>/dev/null; true; }"
         )
     }
 
-    fun writeConfig(p: Priv, text: String): Res {
+    private fun writeConfig(p: Priv, text: String): Res {
         val b64 = Base64.encodeToString(text.toByteArray(), Base64.NO_WRAP)
         return p.run("echo '$b64' | base64 -d > $CFG")
     }
 
     /** Lines "USER PID ARGS" for every running ring_mapper (ours or the Magisk/APatch module's). */
     fun status(p: Priv): String =
-        p.run("ps -A -o USER,PID,CMDLINE | grep -E '/[r]ing_mapper( |$)' ; true").out.trim()
+        p.run("ps -A -o USER,PID,CMDLINE | grep -E '/[r]ing_mapper( |$)'").out.trim()
 
-    fun isOursRunning(p: Priv) = p.run("pgrep -f '^$BIN' >/dev/null").ok
+    private fun isOursRunning(p: Priv) = p.run("pgrep -f '^$BIN' >/dev/null").ok
 
     /** Writes config, then (re)starts the daemon detached. No SIGHUP reload: after an app update that would keep the old code running. */
     fun apply(ctx: Context, p: Priv, cfgText: String): String {
@@ -60,7 +60,7 @@ object Daemon {
     fun stop(p: Priv): String = if (terminate(p)) "Stopped." else CANT_STOP
 
     fun listDevices(ctx: Context, p: Priv): List<String> {
-        install(ctx, p)
+        install(ctx, p).let { check(it.ok) { "Install failed: ${it.out}" } }
         return p.run("$BIN --list").out.lines()
             .mapNotNull { it.substringAfter('\t', "").takeIf { n -> n.isNotBlank() } }
             .filterNot { it.startsWith("ring-") }

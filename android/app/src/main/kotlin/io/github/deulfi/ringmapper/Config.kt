@@ -33,11 +33,13 @@ object Config {
 
     private val DEFAULTS = mapOf("up" to "scroll_up", "down" to "scroll_down", "left" to "dpad_left", "right" to "dpad_right")
 
+    /** Old action names that may still be stored. */
+    private val RENAMED = mapOf("page_prev" to "dpad_left", "page_next" to "dpad_right", "glide_swipe" to "swipe")
+
     fun prefs(ctx: Context) = ctx.getSharedPreferences("config", Context.MODE_PRIVATE)
 
     fun name(ctx: Context) = prefs(ctx).getString("name", "JX-11")!!
-    /** "glide_swipe" was a separate action in test builds, now it's how Touch swipe works. */
-    fun action(ctx: Context, d: String) = prefs(ctx).getString(d, DEFAULTS[d])!!.let { if (it == "glide_swipe") "swipe" else it }
+    fun action(ctx: Context, d: String) = prefs(ctx).getString(d, DEFAULTS[d])!!.let { RENAMED[it] ?: it }
     fun key(ctx: Context, d: String) = prefs(ctx).getInt("${d}_key", 22)
     fun mult(ctx: Context, d: String) = prefs(ctx).getInt("${d}_mult", 1)
     fun swipeMs(ctx: Context) = prefs(ctx).getInt("swipe_duration_ms", 200)

@@ -34,7 +34,8 @@ interface Priv : AutoCloseable {
                 }
             }
             if (mode != MODE_SHIZUKU) {
-                if (RootPriv.available()) return RootPriv() else why.append("Root (su) not available or denied. ")
+                if (RootPriv.available()) return RootPriv()
+                why.append("Root (su) not available or denied. ")
             }
             return null
         }
@@ -47,8 +48,7 @@ class RootPriv : Priv {
     override fun run(cmd: String): Res {
         val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
         val out = p.inputStream.bufferedReader().readText()
-        if (!p.waitFor(15, TimeUnit.SECONDS)) { p.destroy(); return Res(-1, out + "\n(timeout)") }
-        return Res(p.exitValue(), out)
+        return Res(p.waitFor(), out)
     }
 
     companion object {
@@ -85,7 +85,7 @@ class ShizukuPriv private constructor(
             !Shizuku.isPreV11() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
         }.getOrDefault(false)
 
-        fun connect(ctx: Context, timeoutMs: Long = 8000): ShizukuPriv? {
+        fun connect(ctx: Context): ShizukuPriv? {
             val latch = CountDownLatch(1)
             var svc: IShellService? = null
             val args = Shizuku.UserServiceArgs(ComponentName(ctx.packageName, ShellService::class.java.name))
@@ -102,7 +102,7 @@ class ShizukuPriv private constructor(
                 override fun onServiceDisconnected(name: ComponentName?) {}
             }
             Shizuku.bindUserService(args, conn)
-            latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+            latch.await(8, TimeUnit.SECONDS)
             val s = svc ?: run { runCatching { Shizuku.unbindUserService(args, conn, true) }; return null }
             return ShizukuPriv(s, args, conn)
         }

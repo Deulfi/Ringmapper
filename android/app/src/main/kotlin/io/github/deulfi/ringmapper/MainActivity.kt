@@ -55,8 +55,6 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    // ---------- UI ----------
-
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     private fun label(text: String, bold: Boolean = false) = TextView(this).apply {
@@ -72,6 +70,11 @@ class MainActivity : Activity() {
 
     private fun spinner(items: List<String>) = Spinner(this).apply {
         adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, items)
+    }
+
+    private fun buttonRow(vararg buttons: Pair<String, () -> Unit>) = LinearLayout(this).apply {
+        for ((t, f) in buttons)
+            addView(Button(context).apply { text = t; setOnClickListener { f() } }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
     }
 
     private fun buildUi(): View {
@@ -91,14 +94,11 @@ class MainActivity : Activity() {
         col.addView(label("Profile"))
         profileSpinner = Spinner(this)
         col.addView(profileSpinner)
-        val profRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for ((t, f) in listOf<Pair<String, () -> Unit>>("Load" to ::loadProfile, "Save…" to ::saveProfile, "Delete" to ::deleteProfile))
-            profRow.addView(Button(this).apply { text = t; setOnClickListener { f() } }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        col.addView(profRow)
+        col.addView(buttonRow("Load" to ::loadProfile, "Save…" to ::saveProfile, "Delete" to ::deleteProfile))
         refreshProfiles()
 
         col.addView(label("Ring device name"))
-        val nameRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val nameRow = LinearLayout(this)
         nameEdit = EditText(this).apply { isSingleLine = true }
         nameRow.addView(nameEdit, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         nameRow.addView(Button(this).apply { text = "Pick…"; setOnClickListener { pickDevice() } })
@@ -122,21 +122,14 @@ class MainActivity : Activity() {
             col.addView(mult)
         }
 
-        col.addView(label("Swipe speed (ms): lower = faster fling"))
+        col.addView(label("Swipe speed (ms): lower = faster"))
         swipeEdit = numberEdit(false)
         col.addView(swipeEdit)
 
         autostartBox = CheckBox(this).apply { text = "Start at boot (root, or Shizuku started at boot)" }
         col.addView(autostartBox)
 
-        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        buttons.addView(Button(this).apply { text = "Apply & start"; setOnClickListener { applyConfig() } },
-            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        buttons.addView(Button(this).apply { text = "Stop"; setOnClickListener { stopDaemon() } },
-            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        buttons.addView(Button(this).apply { text = "Refresh"; setOnClickListener { refresh() } },
-            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        col.addView(buttons)
+        col.addView(buttonRow("Apply & start" to ::applyConfig, "Stop" to ::stopDaemon, "Refresh" to ::refresh))
 
         col.addView(label("Daemon log"))
         logView = TextView(this).apply { typeface = Typeface.MONOSPACE; textSize = 11f; setTextIsSelectable(true) }
@@ -154,14 +147,16 @@ class MainActivity : Activity() {
         return scroll
     }
 
+    private fun selectAction(d: String, action: String) =
+        actionSpinners[d]!!.setSelection(Config.ACTIONS.indexOfFirst { it.first == action }.coerceAtLeast(0))
+
+    private fun selectedAction(d: String) = Config.ACTIONS[actionSpinners[d]!!.selectedItemPosition].first
+
     private fun loadPrefs() {
         nameEdit.setText(Config.name(this))
         modeSpinner.setSelection(Config.mode(this))
         for (d in Config.DIRS) {
-            var a = Config.action(this, d)
-            if (a == "page_prev") a = "dpad_left"
-            if (a == "page_next") a = "dpad_right"
-            actionSpinners[d]!!.setSelection(Config.ACTIONS.indexOfFirst { it.first == a }.coerceAtLeast(0))
+            selectAction(d, Config.action(this, d))
             keyEdits[d]!!.setText(Config.key(this, d).toString())
             multEdits[d]!!.setText(Config.mult(this, d).toString())
         }
@@ -177,7 +172,7 @@ class MainActivity : Activity() {
         ed.putString("name", nameEdit.text.toString().trim().ifEmpty { "JX-11" })
         ed.putInt("mode", modeSpinner.selectedItemPosition)
         for (d in Config.DIRS) {
-            ed.putString(d, Config.ACTIONS[actionSpinners[d]!!.selectedItemPosition].first)
+            ed.putString(d, selectedAction(d))
             ed.putInt("${d}_key", intOf(keyEdits[d]!!, 22, 1, 999))
             ed.putInt("${d}_mult", intOf(multEdits[d]!!, 1, -50, 50))
         }
@@ -187,12 +182,11 @@ class MainActivity : Activity() {
         loadPrefs()   // show clamped values
     }
 
-    // ---------- profiles (the form's mapping, saved under a name) ----------
-
+    /** The form's mapping, as saved in a profile. */
     private fun formValues(): Map<String, String> = buildMap {
         put("name", nameEdit.text.toString().trim())
         for (d in Config.DIRS) {
-            put(d, Config.ACTIONS[actionSpinners[d]!!.selectedItemPosition].first)
+            put(d, selectedAction(d))
             put("${d}_key", keyEdits[d]!!.text.toString().trim())
             put("${d}_mult", multEdits[d]!!.text.toString().trim())
         }
@@ -230,7 +224,7 @@ class MainActivity : Activity() {
         val v = Config.loadProfile(this, n)
         v["name"]?.takeIf { it.isNotEmpty() }?.let { nameEdit.setText(it) }
         for (d in Config.DIRS) {
-            v[d]?.let { a -> actionSpinners[d]!!.setSelection(Config.ACTIONS.indexOfFirst { it.first == a }.coerceAtLeast(0)) }
+            v[d]?.let { selectAction(d, it) }
             v["${d}_key"]?.let { keyEdits[d]!!.setText(it) }
             v["${d}_mult"]?.let { multEdits[d]!!.setText(it) }
         }
@@ -249,8 +243,6 @@ class MainActivity : Activity() {
 
     private fun setStatus(s: String) = runOnUiThread { status.text = s }
 
-    // ---------- actions ----------
-
     private fun requestShizuku() {
         when {
             !ShizukuPriv.running() -> setStatus("Shizuku is not running. Start it in the Shizuku app first.")
@@ -259,19 +251,24 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Runs [block] on the background thread. The privileged shell can die at any moment, so show errors instead of crashing. */
+    private fun onIo(block: () -> Unit) = io.execute {
+        try { block() } catch (e: Exception) { setStatus("Error: ${e.message}") }
+    }
+
     /** Runs [block] with a privileged shell on the background thread, then closes it. */
     private fun withPriv(block: (Priv) -> String) {
         val mode = modeSpinner.selectedItemPosition
         setStatus("Working…")
-        io.execute {
+        onIo {
             val why = StringBuilder()
             val p = Priv.open(this, mode, why)
             if (p == null) {
                 setStatus("No privileges: $why")
-                return@execute
+                return@onIo
             }
             p.use {
-                val msg = try { block(it) } catch (e: Exception) { "Error: ${e.message}" }
+                val msg = block(it)
                 val st = Daemon.status(it)
                 val log = Daemon.log(it)
                 runOnUiThread {
@@ -295,8 +292,8 @@ class MainActivity : Activity() {
 
     private fun pickDevice() {
         val mode = modeSpinner.selectedItemPosition
-        io.execute {
-            val p = Priv.open(this, mode) ?: run { setStatus("No privileges to list devices."); return@execute }
+        onIo {
+            val p = Priv.open(this, mode) ?: run { setStatus("No privileges to list devices."); return@onIo }
             val names = p.use { Daemon.listDevices(this, it) }
             runOnUiThread {
                 if (names.isEmpty()) { status.text = "No input devices found. Is the ring connected?"; return@runOnUiThread }
