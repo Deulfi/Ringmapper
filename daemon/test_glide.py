@@ -32,21 +32,18 @@ code = """
 #define BTN_TOOL_FINGER 0x145
 int _fltused;
 int DllMainCRTStartup(void *a, unsigned b, void *c) { return 1; }
-static int strcmp(const char *a, const char *b) { while (*a && *a == *b) a++, b++; return *a - *b; }
-typedef void FILE;
-#define stderr 0
-static void fprintf(FILE *f, const char *s, ...) {}
-#define memset(p, v, n) ((p)[0] = (p)[1] = 0)
+enum { UP, DOWN, LEFT, RIGHT };
+#include "glide.h"
 int SCREEN_W, SCREEN_H; static long T; static void (*CB)(int, int, int);
 static int g_touch_last_x[2], g_touch_last_y[2];
 static long now_us(void) { return T; }
 static void ev_raw(int ui, int t, int c, int v) { CB(t, c, v); }
 """ + re.search(r"#define LANDSCAPE_BOOST.*", src).group(0) + "\n" + "\n".join(
-    [func("touch_no_repeat_slot"), func("display_to_raw"), '#include "glide.h"', "static int g_glide_ui;",
+    [func("touch_no_repeat"), func("display_to_raw"), func("touch"), "static int g_glide_ui;",
      func("glide_touch"), func("do_glide_swipe")]) + """
 #define API __declspec(dllexport)
-API void init(int w, int h, void (*cb)(int, int, int)) { SCREEN_W = w; SCREEN_H = h; CB = cb; memset(g_touch_last_x, 0, 0); memset(g_touch_last_y, 0, 0); }
-API void flick(long t, int rot, const char *d, int m, int ms) { T = t; do_glide_swipe(1, rot, d, m, ms); }
+API void init(int w, int h, void (*cb)(int, int, int)) { SCREEN_W = w; SCREEN_H = h; CB = cb; g_touch_last_x[0] = g_touch_last_x[1] = g_touch_last_y[0] = g_touch_last_y[1] = 0; }
+API void flick(long t, int rot, int dir, int m, int ms) { T = t; do_glide_swipe(1, rot, dir, m, ms); }
 API void step(long t) { T = t; glide_step(t); }
 API void end(long t) { T = t; glide_end(t); }
 API int active(void) { return glide.active; }
@@ -88,7 +85,7 @@ def run(flicks, w=1080, h=2400, rot=0, ms=200, quit_at=None):
     todo = sorted(flicks)
     while todo or lib.active():
         while todo and todo[0][0] * 1000 <= t:
-            _, d, m = todo.pop(0); lib.flick(t, rot, d.encode(), m, ms)
+            _, d, m = todo.pop(0); lib.flick(t, rot, ["up", "down", "left", "right"].index(d), m, ms)
         lib.step(t)
         if quit_at is not None and t >= quit_at * 1000: lib.end(t); break
         t += 1000

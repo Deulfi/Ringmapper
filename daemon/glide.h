@@ -21,7 +21,7 @@
 #define GLIDE_RAMP_US  25000                     /* smooths the speed change a flick causes */
 #define GLIDE_STOP_US  60000                     /* stand still this long before lifting (Android: > 40 ms = stopped) */
 
-enum { GLIDE_DOWN, GLIDE_MOVE, GLIDE_UP };
+enum { TOUCH_DOWN, TOUCH_MOVE, TOUCH_UP };
 
 /* provided by the includer; slot = finger 0 or 1, axis 0 = x, 1 = y */
 static void glide_touch(int what, int slot, int rot, int axis, int pos);
@@ -41,15 +41,15 @@ static void glide_grip(long now) {
     glide.pos = glide.left < 0 ? glide.from_hi : glide.from_lo;
     glide.sent = (int)glide.pos;
     glide.last_move = now;
-    glide_touch(GLIDE_DOWN, glide.slot, glide.rot, glide.axis, glide.sent);
+    glide_touch(TOUCH_DOWN, glide.slot, glide.rot, glide.axis, glide.sent);
 }
 
 static void glide_end(long now) {
     if (!glide.active) return;
     /* Older Android reports the last speed even after a pause, unless
        another move follows the pause. So send one before lifting. */
-    if (now - glide.last_move > 40000) glide_touch(GLIDE_MOVE, glide.slot, glide.rot, glide.axis, glide.sent);
-    glide_touch(GLIDE_UP, glide.slot, glide.rot, glide.axis, glide.sent);
+    if (now - glide.last_move > 40000) glide_touch(TOUCH_MOVE, glide.slot, glide.rot, glide.axis, glide.sent);
+    glide_touch(TOUCH_UP, glide.slot, glide.rot, glide.axis, glide.sent);
     glide.active = 0;
 }
 
@@ -116,13 +116,13 @@ static void glide_step(long now) {
         int old = glide.slot, old_pos = glide.sent;   /* a shorter rest just runs on */
         glide.slot = !old;
         glide_grip(now);
-        glide_touch(GLIDE_UP, old, glide.rot, glide.axis, old_pos);
+        glide_touch(TOUCH_UP, old, glide.rot, glide.axis, old_pos);
     }
     glide.pos += d;
     glide.left -= d;
     if ((int)glide.pos != glide.sent) {
         glide.sent = (int)glide.pos;
         glide.last_move = now;
-        glide_touch(GLIDE_MOVE, glide.slot, glide.rot, glide.axis, glide.sent);
+        glide_touch(TOUCH_MOVE, glide.slot, glide.rot, glide.axis, glide.sent);
     }
 }
